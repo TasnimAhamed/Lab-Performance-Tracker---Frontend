@@ -30,14 +30,13 @@ const AdminDashboard = () => {
   const [activeLabId, setActiveLabId] = useState(null); // Selected Lab Day in Lab Days tab
   const [showAddProblemModal, setShowAddProblemModal] = useState(false);
   const [showEditProblemModal, setShowEditProblemModal] = useState(false);
-  const [showAttendanceModal, setShowAttendanceModal] = useState(false);
-  const [attendanceForm, setAttendanceForm] = useState({}); // studentId -> 'Present' | 'Absent'
   const [studentsSortBy, setStudentsSortBy] = useState("score"); // 'score' | 'name' | 'attendance'
 
   // নতুন সেকশন এবং এডিট সেকশন ফর্ম স্টেট
   const [newSection, setNewSection] = useState({
     name: "",
     courseCode: "",
+    courseName: "",
     semester: "",
     joinToken: ""
   });
@@ -46,6 +45,7 @@ const AdminDashboard = () => {
     _id: "",
     name: "",
     courseCode: "",
+    courseName: "",
     semester: "",
     joinToken: ""
   });
@@ -73,6 +73,27 @@ const AdminDashboard = () => {
     difficulty: "Easy",
     description: ""
   });
+
+  const [confirmModal, setConfirmModal] = useState({
+    isOpen: false,
+    title: "",
+    message: "",
+    onConfirm: null,
+    isDanger: false
+  });
+
+  const askConfirmation = ({ title, message, onConfirm, isDanger = false }) => {
+    setConfirmModal({
+      isOpen: true,
+      title,
+      message,
+      onConfirm: () => {
+        onConfirm();
+        setConfirmModal(prev => ({ ...prev, isOpen: false }));
+      },
+      isDanger
+    });
+  };
 
   const [showEditLabModal, setShowEditLabModal] = useState(false);
   const [editLabForm, setEditLabForm] = useState({
@@ -115,18 +136,24 @@ const AdminDashboard = () => {
   };
 
   const handleDeleteSection = async (sectionId) => {
-    if (!window.confirm("⚠️ Irreversible Action! Are you sure you want to permanently delete this section? All student scores, submissions, and lab days belonging to this section will be wiped out forever.")) return;
-    try {
-      const res = await axios.delete(`${baseUrl}/admin/sections/${sectionId}`, config);
-      if (res.data?.success) {
-        toast.success("Section deleted successfully!");
-        setShowEditSectionModal(false);
-        navigate('/teacher');
-        await fetchSectionsList();
+    askConfirmation({
+      title: "Delete Section",
+      message: "⚠️ Irreversible Action! Are you sure you want to permanently delete this section? All student scores, submissions, and lab days belonging to this section will be wiped out forever.",
+      isDanger: true,
+      onConfirm: async () => {
+        try {
+          const res = await axios.delete(`${baseUrl}/admin/sections/${sectionId}`, config);
+          if (res.data?.success) {
+            toast.success("Section deleted successfully!");
+            setShowEditSectionModal(false);
+            navigate('/teacher');
+            await fetchSectionsList();
+          }
+        } catch (error) {
+          toast.error(error.response?.data?.message || "Failed to delete section");
+        }
       }
-    } catch (error) {
-      toast.error(error.response?.data?.message || "Failed to delete section");
-    }
+    });
   };
 
   // একটি সেকশনের বিস্তারিত ডেটা লোড করা
@@ -241,24 +268,27 @@ const AdminDashboard = () => {
 
   // প্রবলেম ডিলিট
   const handleDeleteProblem = async (problemId) => {
-    if (!window.confirm("Are you sure you want to delete this problem? All student scores for this problem will be wiped.")) return;
-    try {
-      const res = await axios.delete(`${baseUrl}/admin/labs/${activeLabId}/problems/${problemId}`, config);
-      if (res.data?.success) {
-        toast.success("Problem deleted successfully");
-        await fetchSectionDetails(activeSectionId);
+    askConfirmation({
+      title: "Delete Problem",
+      message: "Are you sure you want to delete this problem? All student scores for this problem will be wiped.",
+      isDanger: true,
+      onConfirm: async () => {
+        try {
+          const res = await axios.delete(`${baseUrl}/admin/labs/${activeLabId}/problems/${problemId}`, config);
+          if (res.data?.success) {
+            toast.success("Problem deleted successfully");
+            await fetchSectionDetails(activeSectionId);
+          }
+        } catch (error) {
+          toast.error("Failed to delete problem");
+        }
       }
-    } catch (error) {
-      toast.error("Failed to delete problem");
-    }
+    });
   };
 
-  // ইনলাইন স্কোর টিগল করা (Failed -> Solved -> Unattempted -> Failed)
+  // ইনলাইন স্কোর টিগল করা (Failed <-> Solved)
   const handleToggleSubmission = async (studentId, problemId, currentStatus) => {
-    let nextStatus = 'Solved';
-    if (currentStatus === 'Failed') nextStatus = 'Solved';
-    else if (currentStatus === 'Solved') nextStatus = 'Unattempted';
-    else nextStatus = 'Failed';
+    const nextStatus = currentStatus === 'Solved' ? 'Failed' : 'Solved';
 
     // Optimistic Update
     setRawScores(prev => prev.map(score => {
@@ -294,33 +324,31 @@ const AdminDashboard = () => {
     }
   };
 
-  // উপস্থিতি মোডাল ওপেন
-  const openAttendanceModal = () => {
-    const initialForm = {};
-    students.forEach(student => {
-      const scoreDoc = rawScores.find(s => s.studentId === student._id && s.labId === activeLabId);
-      initialForm[student._id] = scoreDoc?.attendance || 'N/A';
-    });
-    setAttendanceForm(initialForm);
-    setShowAttendanceModal(true);
-  };
+  // উপস্থিতি টিগল (Present -> Absent -> N/A)
+  const handleToggleAttendance = async (studentId, currentAttendance) => {
+    let nextAttendance;
+    if (currentAttendance === 'Present') nextAttendance = 'Absent';
+    else if (currentAttendance === 'Absent') nextAttendance = 'N/A';
+    else nextAttendance = 'Present'; // initially N/A -> Present
 
-  // উপস্থিতি সংরক্ষণ
-  const handleSaveAttendance = async () => {
-    const attendanceList = Object.entries(attendanceForm).map(([studentId, attendance]) => ({
-      studentId,
-      attendance
+    // Optimistic Update
+    setRawScores(prev => prev.map(score => {
+      if (score.studentId === studentId && score.labId === activeLabId) {
+        return {
+          ...score,
+          attendance: nextAttendance
+        };
+      }
+      return score;
     }));
 
     try {
-      const res = await axios.put(`${baseUrl}/admin/labs/${activeLabId}/attendance`, { attendanceList }, config);
-      if (res.data?.success) {
-        toast.success("Attendance saved successfully");
-        setShowAttendanceModal(false);
-        await fetchSectionDetails(activeSectionId);
-      }
+      const attendanceList = [{ studentId, attendance: nextAttendance }];
+      await axios.put(`${baseUrl}/admin/labs/${activeLabId}/attendance`, { attendanceList }, config);
     } catch (error) {
-      toast.error("Failed to save attendance");
+      console.error("Toggle attendance error:", error);
+      toast.error("Failed to update attendance");
+      await fetchSectionDetails(activeSectionId);
     }
   };
 
@@ -341,7 +369,7 @@ const AdminDashboard = () => {
       if (res.data?.success) {
         toast.success("Section created successfully!");
         setShowAddSectionModal(false);
-        setNewSection({ name: "", courseCode: "", semester: "", joinToken: "" });
+        setNewSection({ name: "", courseCode: "", courseName: "", semester: "", joinToken: "" });
         await fetchSectionsList();
         // নতুন সেকশনের পেজে রিডাইরেক্ট
         navigate(`/teacher/section/${res.data.section._id}`);
@@ -404,18 +432,24 @@ const AdminDashboard = () => {
 
   // ল্যাব ডে ডিলিট
   const handleDeleteLabDay = async (id) => {
-    if (!window.confirm("Are you sure you want to delete this Lab Day? All student scores and submissions for this day will be deleted forever.")) return;
-    try {
-      const res = await axios.delete(`${baseUrl}/admin/labs/${id}`, config);
-      if (res.data?.success) {
-        toast.success("Lab Day deleted successfully");
-        setActiveLabId(null);
-        await fetchSectionsList();
-        await fetchSectionDetails(activeSectionId);
+    askConfirmation({
+      title: "Delete Lab Day",
+      message: "Are you sure you want to delete this Lab Day? All student scores and submissions for this day will be deleted forever.",
+      isDanger: true,
+      onConfirm: async () => {
+        try {
+          const res = await axios.delete(`${baseUrl}/admin/labs/${id}`, config);
+          if (res.data?.success) {
+            toast.success("Lab Day deleted successfully");
+            setActiveLabId(null);
+            await fetchSectionsList();
+            await fetchSectionDetails(activeSectionId);
+          }
+        } catch (error) {
+          toast.error("Failed to delete Lab Day");
+        }
       }
-    } catch (error) {
-      toast.error("Failed to delete Lab Day");
-    }
+    });
   };
 
   const openEditLabModal = () => {
@@ -452,17 +486,23 @@ const AdminDashboard = () => {
 
   // স্টুডেন্ট রিমুভ
   const handleRemoveStudent = async (studentId) => {
-    if (!window.confirm("Are you sure you want to remove this student from the section?")) return;
-    try {
-      const res = await axios.delete(`${baseUrl}/admin/users/${studentId}`, config);
-      if (res.data.success) {
-        setStudents((prev) => prev.filter((s) => s._id !== studentId));
-        await fetchSectionsList();
-        toast.success("Student removed successfully!");
+    askConfirmation({
+      title: "Remove Student",
+      message: "Are you sure you want to remove this student from the section?",
+      isDanger: true,
+      onConfirm: async () => {
+        try {
+          const res = await axios.delete(`${baseUrl}/admin/users/${studentId}?sectionId=${activeSectionId}`, config);
+          if (res.data.success) {
+            setStudents((prev) => prev.filter((s) => s._id !== studentId));
+            await fetchSectionsList();
+            toast.success("Student removed successfully!");
+          }
+        } catch (error) {
+          toast.error("Failed to remove student.");
+        }
       }
-    } catch (error) {
-      toast.error("Failed to remove student.");
-    }
+    });
   };
 
   // টোকেন রিজেনারেট
@@ -481,19 +521,25 @@ const AdminDashboard = () => {
 
   // সেকশন ক্লিয়ার
   const handleClearSection = async () => {
-    if (!window.confirm("⚠️ Danger! Are you sure you want to permanently remove all students and their scores? This cannot be undone.")) return;
-    try {
-      const res = await axios.post(`${baseUrl}/admin/danger/clear`, { sectionId: activeSectionId }, config);
-      if (res.data.success) {
-        setStudents([]);
-        setLabs([]);
-        setRawScores([]);
-        await fetchSectionsList();
-        toast.success("Section data cleared successfully!");
+    askConfirmation({
+      title: "Wipe Section Data",
+      message: "⚠️ Danger! Are you sure you want to permanently remove all students and their scores? This cannot be undone.",
+      isDanger: true,
+      onConfirm: async () => {
+        try {
+          const res = await axios.post(`${baseUrl}/admin/danger/clear`, { sectionId: activeSectionId }, config);
+          if (res.data.success) {
+            setStudents([]);
+            setLabs([]);
+            setRawScores([]);
+            await fetchSectionsList();
+            toast.success("Section data cleared successfully!");
+          }
+        } catch (error) {
+          toast.error("Failed to clear section.");
+        }
       }
-    } catch (error) {
-      toast.error("Failed to clear section.");
-    }
+    });
   };
 
   // ==========================================
@@ -697,7 +743,7 @@ const AdminDashboard = () => {
               </div>
               <button
                 onClick={() => {
-                  setNewSection({ name: "", courseCode: "", semester: "", joinToken: "" });
+                  setNewSection({ name: "", courseCode: "", courseName: "", semester: "", joinToken: "" });
                   setShowAddSectionModal(true);
                 }}
                 className="bg-cyan-500 hover:bg-cyan-600 text-white font-bold text-xs px-4 py-2.5 rounded-xl transition-all flex items-center gap-1.5 shadow-md shadow-cyan-500/10"
@@ -719,6 +765,9 @@ const AdminDashboard = () => {
                         <div>
                           <h3 className="font-bold text-sm text-teal-950 uppercase">{section.courseCode}</h3>
                           <p className="text-xs font-semibold text-gray-500 mt-0.5">{section.name}</p>
+                          {section.courseName && (
+                            <p className="text-xs text-teal-700/80 font-medium mt-0.5">{section.courseName}</p>
+                          )}
                         </div>
                         <span className="bg-teal-50 text-teal-700 font-bold text-[10px] px-2.5 py-1 rounded-lg uppercase tracking-wide">
                           {section.semester}
@@ -746,6 +795,7 @@ const AdminDashboard = () => {
                             _id: section._id,
                             name: section.name,
                             courseCode: section.courseCode,
+                            courseName: section.courseName || "",
                             semester: section.semester,
                             joinToken: section.joinToken,
                             joinCodeActive: section.joinCodeActive !== false
@@ -783,10 +833,22 @@ const AdminDashboard = () => {
                   <span className="text-gray-600 text-base font-semibold">{sections.find(s => s._id === activeSectionId)?.name || ''}</span>
                   <span className="text-xs bg-cyan-100 text-cyan-700 font-bold px-2 py-0.5 rounded-full">{students.length} Students</span>
                 </h2>
+                {sections.find(s => s._id === activeSectionId)?.courseName && (
+                  <p className="text-sm font-semibold text-teal-800/80 mt-0.5">
+                    {sections.find(s => s._id === activeSectionId)?.courseName}
+                  </p>
+                )}
                 <p className="text-xs text-gray-500 mt-1">
-                  Join Code: <code className="bg-teal-50 px-1.5 py-0.5 rounded text-teal-700 font-bold uppercase tracking-wider">{teacher?.joinToken}</code>
+                  Join Code: <code className="bg-teal-50 px-1.5 py-0.5 rounded text-teal-700 font-bold uppercase tracking-wider">{sections.find(s => s._id === activeSectionId)?.joinToken || ''}</code>
                 </p>
               </div>
+
+              <button
+                onClick={() => navigate('/teacher')}
+                className="bg-teal-50 hover:bg-teal-100 text-teal-700 font-bold text-xs px-4 py-2.5 rounded-xl border border-teal-100 transition-all flex items-center gap-1.5 shadow-sm md:w-auto w-full justify-center shrink-0"
+              >
+                ← Back to Dashboard
+              </button>
             </div>
 
             {/* ট্যাব নেভিগেশন ও ডানপাশে অ্যাকশন বাটন একই সারিতে */}
@@ -864,7 +926,7 @@ const AdminDashboard = () => {
                         <th className="py-4 px-6">Student</th>
                         <th className="py-4 px-6 text-center">Problems Solved</th>
                         <th className="py-4 px-6 text-center">Attendance</th>
-                        <th className="py-4 px-6 text-right w-32">Score</th>
+                        <th className="py-4 px-6 text-right w-32">Total Mark</th>
                       </tr>
                     </thead>
                     <tbody className="text-xs font-semibold text-teal-950 divide-y divide-gray-100">
@@ -881,7 +943,9 @@ const AdminDashboard = () => {
                               <div className="font-bold text-gray-800 text-sm">{student.name}</div>
                               <div className="text-[10px] text-gray-400 font-normal mt-0.5">ID: {student.email.split('@')[0]}</div>
                             </td>
-                            <td className="py-4 px-6 text-center font-extrabold text-sm text-gray-700">{student.solvedCount}</td>
+                            <td className="py-4 px-6 text-center font-extrabold text-sm text-gray-700">
+                              {student.solvedCount}/{labs.reduce((sum, lab) => sum + (lab.problems?.length || 0), 0)}
+                            </td>
                             <td className="py-4 px-6 text-center">
                               <span className={`px-2.5 py-1 rounded-lg font-bold text-[10px] border ${
                                 student.attendancePercent >= 90
@@ -1084,14 +1148,8 @@ const AdminDashboard = () => {
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                         <div>
                           <h4 className="font-bold text-teal-950 text-sm">Performance Table</h4>
-                          <p className="text-[11px] text-gray-400 mt-0.5">Click problem cells to toggle grade status: ⚪ Unattempted &rarr; ✅ Solved &rarr; ❌ Failed.</p>
+                          <p className="text-[11px] text-gray-400 mt-0.5">Click problem cells to toggle grade status. Click attendance cells to cycle: ⚪ Not Marked &rarr; 🟢 Present &rarr; 🔴 Absent.</p>
                         </div>
-                        <button
-                          onClick={openAttendanceModal}
-                          className="bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs px-4 py-2 rounded-xl transition-all flex items-center gap-1.5 shadow-sm w-fit"
-                        >
-                          <ClipboardList className="w-4 h-4" /> Mark Attendance
-                        </button>
                       </div>
 
                       <div className="overflow-x-auto rounded-xl border border-gray-100">
@@ -1127,12 +1185,25 @@ const AdminDashboard = () => {
                                     const sub = scoreDoc?.submissions?.find(s => s.problemId === prob._id);
                                     const status = sub?.status || 'Failed';
 
-                                    let cellRender = <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-gray-100 text-gray-400 text-xs font-bold select-none cursor-pointer">·</span>;
-                                    if (status === 'Solved') {
-                                      cellRender = <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-emerald-100 text-emerald-600 text-xs font-black select-none cursor-pointer">✓</span>;
-                                    } else if (status === 'Failed') {
-                                      cellRender = <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-rose-100 text-rose-600 text-xs font-bold select-none cursor-pointer">×</span>;
-                                    }
+                                     const isSolved = status === 'Solved';
+                                     const cellRender = (
+                                       <div className="flex items-center justify-center gap-1.5 cursor-pointer bg-gray-50/50 hover:bg-gray-100/50 py-1.5 px-2.5 rounded-xl border border-gray-100 transition-colors w-16 mx-auto select-none">
+                                         {isSolved ? (
+                                           <>
+                                             <span className="w-5 h-5 rounded-lg bg-emerald-100 text-emerald-600 flex items-center justify-center text-xs font-black">✓</span>
+                                             <span className="text-[11px] font-extrabold text-emerald-600">1</span>
+                                           </>
+                                         ) : (
+                                           <>
+                                             <span className="w-5 h-5 rounded-lg bg-rose-100 text-rose-600 flex items-center justify-center text-xs font-black">×</span>
+                                             <span className="text-[11px] font-extrabold text-rose-500">0</span>
+                                           </>
+                                         )}
+                                       </div>
+                                     );
+
+
+
 
                                     return (
                                       <td key={prob._id} className="py-3.5 px-3 text-center">
@@ -1148,15 +1219,20 @@ const AdminDashboard = () => {
 
                                   {/* উপস্থিতি কলাম */}
                                   <td className="py-3.5 px-4 text-center">
-                                    <span className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider select-none border ${
-                                      attendance === 'Present'
-                                        ? "bg-green-50 text-green-700 border-green-200"
-                                        : attendance === 'Absent'
-                                        ? "bg-red-50 text-red-700 border-red-200"
-                                        : "bg-gray-100 text-gray-500 border-gray-200"
-                                    }`}>
-                                      {attendance === 'N/A' ? 'Not Marked' : attendance}
-                                    </span>
+                                    <div
+                                      onClick={() => handleToggleAttendance(student._id, attendance)}
+                                      className="inline-block cursor-pointer hover:scale-110 active:scale-95 transition-transform"
+                                    >
+                                      <span className={`px-2.5 py-1.5 rounded-xl text-[9px] font-bold uppercase tracking-wider select-none border transition-colors ${
+                                        attendance === 'Present'
+                                          ? "bg-green-50 text-green-700 border-green-200 hover:bg-green-100"
+                                          : attendance === 'Absent'
+                                          ? "bg-red-50 text-red-700 border-red-200 hover:bg-red-100"
+                                          : "bg-gray-50 text-gray-400 border-gray-200 hover:bg-gray-100"
+                                      }`}>
+                                        {attendance === 'N/A' ? 'Not Marked' : attendance}
+                                      </span>
+                                    </div>
                                   </td>
 
                                   {/* টোটাল কলাম */}
@@ -1366,6 +1442,17 @@ const AdminDashboard = () => {
                 />
               </div>
               <div>
+                <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1">Course Name</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Data Structures"
+                  value={newSection.courseName}
+                  onChange={(e) => setNewSection({ ...newSection, courseName: e.target.value })}
+                  className="w-full bg-[#EDFBF8] border border-teal-100/50 px-4 py-2.5 rounded-xl font-semibold focus:outline-none"
+                  required
+                />
+              </div>
+              <div>
                 <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1">Section Name</label>
                 <input
                   type="text"
@@ -1434,6 +1521,16 @@ const AdminDashboard = () => {
                   type="text"
                   value={editSection.courseCode}
                   onChange={(e) => setEditSection({ ...editSection, courseCode: e.target.value })}
+                  className="w-full bg-[#EDFBF8] border border-teal-100/50 px-4 py-2.5 rounded-xl font-semibold focus:outline-none"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1">Course Name</label>
+                <input
+                  type="text"
+                  value={editSection.courseName}
+                  onChange={(e) => setEditSection({ ...editSection, courseName: e.target.value })}
                   className="w-full bg-[#EDFBF8] border border-teal-100/50 px-4 py-2.5 rounded-xl font-semibold focus:outline-none"
                   required
                 />
@@ -1612,62 +1709,44 @@ const AdminDashboard = () => {
         </div>
       )}
 
-      {/* উপস্থিতি মোডাল */}
-      {showAttendanceModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
-          <div className="bg-white w-full max-w-lg p-6 rounded-2xl border border-teal-100 shadow-2xl space-y-4 animate-in fade-in zoom-in duration-200 flex flex-col max-h-[85vh]">
-            <div className="flex justify-between items-center border-b border-gray-100 pb-3">
-              <div>
-                <h3 className="font-bold text-teal-950 text-sm">Mark Lab Day Attendance</h3>
-                <p className="text-[10px] text-gray-400 mt-0.5">Toggle Present / Absent for each student in the list.</p>
-              </div>
-              <button onClick={() => setShowAttendanceModal(false)} className="text-gray-400 hover:text-gray-600 text-xs font-bold">Cancel</button>
-            </div>
-            
-            <div className="overflow-y-auto flex-1 divide-y divide-gray-100 text-xs pr-1">
-              {students.map(student => {
-                const isPresent = attendanceForm[student._id] === 'Present';
-                return (
-                  <div key={student._id} className="py-3 flex justify-between items-center font-semibold">
-                    <div>
-                      <span className="font-bold text-gray-800 block text-xs">{student.name}</span>
-                      <span className="text-[10px] text-gray-400 font-normal mt-0.5">ID: {student.email.split('@')[0]}</span>
-                    </div>
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => setAttendanceForm(prev => ({ ...prev, [student._id]: 'Present' }))}
-                        className={`px-3 py-1.5 rounded-l-xl font-bold border ${
-                          isPresent 
-                            ? "bg-green-500 text-white border-green-500 shadow-sm"
-                            : "bg-white text-gray-400 hover:bg-gray-50 border-gray-200"
-                        }`}
-                      >
-                        Present
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setAttendanceForm(prev => ({ ...prev, [student._id]: 'Absent' }))}
-                        className={`px-3 py-1.5 rounded-r-xl font-bold border ${
-                          attendanceForm[student._id] === 'Absent'
-                            ? "bg-red-500 text-white border-red-500 shadow-sm"
-                            : "bg-white text-gray-400 hover:bg-gray-50 border-gray-200"
-                        }`}
-                      >
-                        Absent
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-              {students.length === 0 && (
-                <p className="text-center py-8 text-gray-400 font-semibold">No students in section to mark attendance.</p>
-              )}
-            </div>
 
-            <div className="flex justify-end gap-2 pt-4 text-xs font-bold border-t border-gray-100 shrink-0">
-              <button type="button" onClick={() => setShowAttendanceModal(false)} className="px-4 py-2.5 border border-gray-200 rounded-xl hover:bg-gray-50">Cancel</button>
-              <button type="button" onClick={handleSaveAttendance} className="px-5 py-2.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl shadow-md transition-all">Save Attendance</button>
+
+      {/* Custom Confirmation Modal */}
+      {confirmModal.isOpen && (
+        <div className="fixed inset-0 bg-teal-950/40 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-sm w-full p-6 animate-in fade-in zoom-in-95 duration-200 border border-teal-50 space-y-6 text-left">
+            <div className="text-center space-y-4">
+              <div className={`w-12 h-12 rounded-2xl flex items-center justify-center mx-auto ${confirmModal.isDanger ? 'bg-red-50 text-red-600' : 'bg-amber-50 text-amber-600'}`}>
+                {confirmModal.isDanger ? (
+                  <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                  </svg>
+                ) : (
+                  <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                  </svg>
+                )}
+              </div>
+              <div className="space-y-1.5">
+                <h3 className="font-extrabold text-teal-950 text-base">{confirmModal.title}</h3>
+                <p className="text-xs text-gray-500 font-semibold leading-relaxed">{confirmModal.message}</p>
+              </div>
+            </div>
+            <div className="flex gap-3 text-xs font-bold pt-2">
+              <button
+                type="button"
+                onClick={() => setConfirmModal(prev => ({ ...prev, isOpen: false }))}
+                className="flex-1 py-3 border border-gray-200 rounded-xl hover:bg-gray-50 transition-colors text-gray-500 text-center"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmModal.onConfirm}
+                className={`flex-1 py-3 text-white rounded-xl shadow-md transition-all text-center ${confirmModal.isDanger ? 'bg-red-500 hover:bg-red-600 shadow-red-500/10' : 'bg-teal-600 hover:bg-teal-700 shadow-teal-600/10'}`}
+              >
+                Confirm
+              </button>
             </div>
           </div>
         </div>

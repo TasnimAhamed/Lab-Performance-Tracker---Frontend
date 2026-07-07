@@ -1,10 +1,10 @@
-import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { BookOpen, Trophy, ShieldCheck, Key, Lock, User as UserIcon, Loader2 } from "lucide-react";
 import { useGoogleLogin } from "@react-oauth/google";
-import { FcGoogle } from "react-icons/fc";
 import axios from "axios";
+import { BookOpen, Key, Loader2, Lock, ShieldCheck, Trophy, User as UserIcon } from "lucide-react";
+import { useEffect, useState } from 'react';
 import toast from "react-hot-toast";
+import { FcGoogle } from "react-icons/fc";
+import { useNavigate } from 'react-router-dom';
 
 const Auth = () => {
   const navigate = useNavigate();
@@ -129,7 +129,7 @@ const Auth = () => {
         <h1 className="text-4xl md:text-6xl font-extrabold tracking-tight text-gray-900 leading-tight">
           Track, Analyze & Excel in <br />
           <span className="bg-gradient-to-r from-cyan-600 to-teal-600 bg-clip-text text-transparent">
-            PPS Lab Performance
+            Lab Performance
           </span>
         </h1>
         

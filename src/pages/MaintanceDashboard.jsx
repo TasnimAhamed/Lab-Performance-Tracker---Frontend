@@ -7,6 +7,27 @@ const MaintenanceDashboard = () => {
   const [users, setUsers] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
 
+  const [confirmModal, setConfirmModal] = useState({
+    isOpen: false,
+    title: "",
+    message: "",
+    onConfirm: null,
+    isDanger: false
+  });
+
+  const askConfirmation = ({ title, message, onConfirm, isDanger = false }) => {
+    setConfirmModal({
+      isOpen: true,
+      title,
+      message,
+      onConfirm: () => {
+        onConfirm();
+        setConfirmModal(prev => ({ ...prev, isOpen: false }));
+      },
+      isDanger
+    });
+  };
+
   const baseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080/api/v1';
 
   // কনফিগ মেমোইজ করা হয়েছে যাতে ব্লিঙ্কিং না হয়
@@ -39,42 +60,58 @@ const fetchUsers = useCallback(async () => {
   }, [fetchUsers]);
 
   const handleRoleChange = async (userId, currentRole) => {
-    // রোল টগল লজিক: Teacher থেকে Student অথবা উল্টোটা
     const newRole = currentRole === 'Teacher' ? 'Student' : 'Teacher';
-    try {
-      await axios.patch(`${baseUrl}/users/${userId}/role`, { role: newRole }, getConfig());
-      setUsers(prev => prev.map(u => u._id === userId ? { ...u, role: newRole } : u));
-      toast.success(`User role updated to ${newRole}`);
-    } catch (error) {
-      toast.error("Failed to update role.");
-    }
+    askConfirmation({
+      title: "Change User Role",
+      message: `Are you sure you want to change this user's role from ${currentRole} to ${newRole}?`,
+      isDanger: false,
+      onConfirm: async () => {
+        try {
+          await axios.patch(`${baseUrl}/users/${userId}/role`, { role: newRole }, getConfig());
+          setUsers(prev => prev.map(u => u._id === userId ? { ...u, role: newRole } : u));
+          toast.success(`User role updated to ${newRole}`);
+        } catch (error) {
+          toast.error("Failed to update role.");
+        }
+      }
+    });
   };
 
   const handleRemoveUser = async (userId) => {
-    if (!window.confirm("Are you sure you want to delete this user permanently?")) return;
-    try {
-      await axios.delete(`${baseUrl}/users/${userId}`, getConfig());
-      setUsers(prev => prev.filter(u => u._id !== userId));
-      toast.success("User removed successfully!");
-    } catch (error) {
-      toast.error("Failed to remove user.");
-    }
+    askConfirmation({
+      title: "Delete User",
+      message: "Are you sure you want to delete this user permanently? This will erase all of their data.",
+      isDanger: true,
+      onConfirm: async () => {
+        try {
+          await axios.delete(`${baseUrl}/users/${userId}`, getConfig());
+          setUsers(prev => prev.filter(u => u._id !== userId));
+          toast.success("User removed successfully!");
+        } catch (error) {
+          toast.error("Failed to remove user.");
+        }
+      }
+    });
   };
 
   const handleResetAll = async () => {
-    const confirmed = window.confirm("WARNING: Are you sure you want to delete EVERYTHING? This cannot be undone.");
-    if (!confirmed) return;
-    
-    try {
-      setIsLoading(true);
-      await axios.post(`${baseUrl}/reset-all`, {}, getConfig());
-      setUsers([]);
-      toast.success("System has been reset successfully.");
-    } catch (error) {
-      toast.error("Failed to reset system.");
-    } finally {
-      setIsLoading(false);
-    }
+    askConfirmation({
+      title: "Reset Entire System",
+      message: "WARNING: Are you sure you want to delete EVERYTHING? This cannot be undone.",
+      isDanger: true,
+      onConfirm: async () => {
+        try {
+          setIsLoading(true);
+          await axios.post(`${baseUrl}/reset-all`, {}, getConfig());
+          setUsers([]);
+          toast.success("System has been reset successfully.");
+        } catch (error) {
+          toast.error("Failed to reset system.");
+        } finally {
+          setIsLoading(false);
+        }
+      }
+    });
   };
 
   if (isLoading) return (
@@ -159,6 +196,47 @@ const fetchUsers = useCallback(async () => {
         </button>
       </div>
     </div>
+
+    {/* Custom Confirmation Modal */}
+    {confirmModal.isOpen && (
+      <div className="fixed inset-0 bg-teal-950/40 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
+        <div className="bg-white rounded-3xl shadow-2xl max-w-sm w-full p-6 animate-in fade-in zoom-in-95 duration-200 border border-teal-50 space-y-6 text-left">
+          <div className="text-center space-y-4">
+            <div className={`w-12 h-12 rounded-2xl flex items-center justify-center mx-auto ${confirmModal.isDanger ? 'bg-red-50 text-red-600' : 'bg-amber-50 text-amber-600'}`}>
+              {confirmModal.isDanger ? (
+                <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                </svg>
+              ) : (
+                <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+              )}
+            </div>
+            <div className="space-y-1.5">
+              <h3 className="font-extrabold text-teal-950 text-base">{confirmModal.title}</h3>
+              <p className="text-xs text-gray-500 font-semibold leading-relaxed">{confirmModal.message}</p>
+            </div>
+          </div>
+          <div className="flex gap-3 text-xs font-bold pt-2">
+            <button
+              type="button"
+              onClick={() => setConfirmModal(prev => ({ ...prev, isOpen: false }))}
+              className="flex-1 py-3 border border-gray-200 rounded-xl hover:bg-gray-50 transition-colors text-gray-500 text-center"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={confirmModal.onConfirm}
+              className={`flex-1 py-3 text-white rounded-xl shadow-md transition-all text-center ${confirmModal.isDanger ? 'bg-red-500 hover:bg-red-600 shadow-red-500/10' : 'bg-teal-600 hover:bg-teal-700 shadow-teal-600/10'}`}
+            >
+              Confirm
+            </button>
+          </div>
+        </div>
+      </div>
+    )}
   </div>
 </div>
   );

@@ -271,7 +271,9 @@ const ProfilePage = () => {
                     
                     {/* Full Name */}
                     <div>
-                      <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1.5">Full Name</label>
+                      <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1.5">
+                        Full Name <span className="text-red-500">*</span>
+                      </label>
                       <input
                         type="text"
                         value={profileForm.name}
@@ -295,7 +297,7 @@ const ProfilePage = () => {
                     {/* Employee ID / Student ID */}
                     <div>
                       <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1.5">
-                        {savedUser.role === "Teacher" ? "Employee ID" : "Student ID"}
+                        {savedUser.role === "Teacher" ? "Employee ID" : "Student ID"} <span className="text-red-500">*</span>
                       </label>
                       <input
                         type="text"
@@ -303,20 +305,23 @@ const ProfilePage = () => {
                         value={profileForm.employeeId}
                         onChange={e => setProfileForm({ ...profileForm, employeeId: e.target.value })}
                         className="w-full bg-[#EDFBF8] border border-teal-100/50 px-4 py-2.5 rounded-xl font-semibold focus:outline-none"
+                        required
                       />
                     </div>
 
                     {/* Designation */}
-                    <div>
-                      <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1.5">Designation</label>
-                      <input
-                        type="text"
-                        placeholder="e.g. Lecturer"
-                        value={profileForm.designation}
-                        onChange={e => setProfileForm({ ...profileForm, designation: e.target.value })}
-                        className="w-full bg-[#EDFBF8] border border-teal-100/50 px-4 py-2.5 rounded-xl font-semibold focus:outline-none"
-                      />
-                    </div>
+                    {savedUser.role === "Teacher" && (
+                      <div>
+                        <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1.5">Designation</label>
+                        <input
+                          type="text"
+                          placeholder="e.g. Lecturer"
+                          value={profileForm.designation}
+                          onChange={e => setProfileForm({ ...profileForm, designation: e.target.value })}
+                          className="w-full bg-[#EDFBF8] border border-teal-100/50 px-4 py-2.5 rounded-xl font-semibold focus:outline-none"
+                        />
+                      </div>
+                    )}
 
                     {/* Department */}
                     <div>
@@ -330,29 +335,19 @@ const ProfilePage = () => {
                       />
                     </div>
 
-                    {/* Office Address */}
-                    <div>
-                      <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1.5">Office Address</label>
-                      <input
-                        type="text"
-                        placeholder="e.g. Department of CSE, City University"
-                        value={profileForm.officeAddress}
-                        onChange={e => setProfileForm({ ...profileForm, officeAddress: e.target.value })}
-                        className="w-full bg-[#EDFBF8] border border-teal-100/50 px-4 py-2.5 rounded-xl font-semibold focus:outline-none"
-                      />
-                    </div>
-
                     {/* Office Room */}
-                    <div>
-                      <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1.5">Office Room</label>
-                      <input
-                        type="text"
-                        placeholder="e.g. Room 502"
-                        value={profileForm.officeRoom}
-                        onChange={e => setProfileForm({ ...profileForm, officeRoom: e.target.value })}
-                        className="w-full bg-[#EDFBF8] border border-teal-100/50 px-4 py-2.5 rounded-xl font-semibold focus:outline-none"
-                      />
-                    </div>
+                    {savedUser.role === "Teacher" && (
+                      <div>
+                        <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1.5">Office Room</label>
+                        <input
+                          type="text"
+                          placeholder="e.g. Room 502"
+                          value={profileForm.officeRoom}
+                          onChange={e => setProfileForm({ ...profileForm, officeRoom: e.target.value })}
+                          className="w-full bg-[#EDFBF8] border border-teal-100/50 px-4 py-2.5 rounded-xl font-semibold focus:outline-none"
+                        />
+                      </div>
+                    )}
 
                     {/* Phone Number */}
                     <div>

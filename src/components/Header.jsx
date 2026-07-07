@@ -78,7 +78,7 @@ const Header = () => {
             <Activity className="w-5 h-5 animate-pulse" />
           </div>
           <h1 className="text-lg font-bold tracking-tight text-gray-800 font-sans">
-            PPS Lab Performance <span className="text-cyan-600">Tracker</span>
+            Lab Performance <span className="text-cyan-600">Tracker</span>
           </h1>
         </div>
 
